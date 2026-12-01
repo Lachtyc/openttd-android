@@ -1,0 +1,152 @@
+# Sestaví OpenTTD 14.1 pro Android (tablet), arm64-v8a.
+# Build harness: pelya/commandergenius (SDL pro Android), zdrojáky hry: pelya/openttd-android větev 14,
+# vlastní úpravy: složka android-tablet/ v tomto repozitáři (patche + nastavení).
+
+name: Android APK (tablet)
+
+on:
+  push:
+    branches:
+      - tablet
+      - master
+    paths:
+      - 'android-tablet/**'
+      - '.github/workflows/android-tablet.yml'
+  workflow_dispatch: {}
+
+concurrency:
+  group: android-tablet-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 300
+    env:
+      # Commit pelya/commandergenius, se kterým je větev 14 ověřená
+      HARNESS_REPO: pelya/commandergenius
+      HARNESS_REF: 7c75c47045dc45531c4b3a0ff17ef7268f5b604d
+      # Moderní 10" tablety jsou 64bit ARM; jedna architektura = výrazně rychlejší build
+      ARCH_LIST: arm64-v8a
+      ANDROID_BUILD_TOOLS: 37.0.0
+      APP_ID: org.openttd.tablet
+      APP_LABEL: OpenTTD Tablet
+      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
+
+    steps:
+      - name: Java 17
+        uses: actions/setup-java@v5
+        with:
+          java-version: 17
+          distribution: temurin
+
+      - name: Nástroje pro build
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y liblzma-dev
+          echo "PATH=$ANDROID_NDK_HOME:$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS:$PATH" >> $GITHUB_ENV
+          cat $ANDROID_NDK_HOME/source.properties
+
+      - name: Stáhnout build harness (commandergenius)
+        uses: actions/checkout@v5
+        with:
+          repository: ${{ env.HARNESS_REPO }}
+          ref: ${{ env.HARNESS_REF }}
+          fetch-depth: 1
+          submodules: false
+
+      - name: Submoduly harnessu (bez OpenTTD)
+        run: >
+          git submodule update --init --recursive --depth=1
+          project/jni/iconv/src
+          project/jni/sdl2 project/jni/sdl2_image
+          project/jni/sdl2_mixer project/jni/sdl2_ttf
+
+      - name: Zdrojáky hry (OpenTTD 14.1, Android port)
+        uses: actions/checkout@v5
+        with:
+          repository: pelya/openttd-android
+          ref: a3163e003f86ff2b4e56e739456b44e2bd34f5b0
+          path: project/jni/application/openttd/src
+          fetch-depth: 1
+
+      - name: Tabletové úpravy z tohoto repozitáře
+        uses: actions/checkout@v5
+        with:
+          path: tablet
+          fetch-depth: 1
+
+      - name: Aplikovat patche do zdrojáků hry
+        run: |
+          shopt -s nullglob
+          for P in tablet/android-tablet/patches/*.patch; do
+            echo "== $P"
+            git -C project/jni/application/openttd/src apply --verbose "$GITHUB_WORKSPACE/$P"
+          done
+          base64 -d tablet/android-tablet/tablet.keystore.b64 > $GITHUB_WORKSPACE/tablet.keystore
+
+      - name: Nastavení aplikace (balíček, název, architektura, tabletové úpravy)
+        run: |
+          ln -s openttd project/jni/application/src
+          CFG=project/jni/application/src/AndroidAppSettings.cfg
+          sed -i "s/^MultiABI=.*/MultiABI='${ARCH_LIST}'/" $CFG
+          sed -i "s/^AppFullName=.*/AppFullName=${APP_ID}/" $CFG
+          sed -i "s/^AppName=.*/AppName=\"${APP_LABEL}\"/" $CFG
+          # Vlastní přepisy nastavení pro tablet (pokud existují)
+          if [ -f tablet/android-tablet/settings-overrides.sh ]; then
+            sh tablet/android-tablet/settings-overrides.sh $CFG
+          fi
+          grep -E "^(AppName|AppFullName|MultiABI)=" $CFG
+
+      - name: ICU klíč cache
+        run: echo "ICU_REV=`git -C project/jni/iconv/src rev-parse HEAD`::${ARCH_LIST}" >> $GITHUB_ENV
+
+      - name: Cache ICU knihoven
+        uses: actions/cache@v4
+        id: cache-icu
+        with:
+          key: ${{ env.ICU_REV }}
+          path: |
+            project/jni/iconv/include
+            project/jni/iconv/lib
+            project/jni/icuuc/include
+            project/jni/icuuc/lib
+            project/jni/icuuc/share/icu
+
+      - name: Obnovit časy cache
+        if: steps.cache-icu.outputs.cache-hit == 'true'
+        run: touch project/jni/iconv/lib/*/* project/jni/icuuc/lib/*/* project/jni/icuuc/share/icu/*/* || true
+
+      - name: Příprava Java souborů, Boost, ICU, OpenSSL
+        run: ./changeAppSettings.sh
+
+      - name: Gradle a licence Android SDK
+        working-directory: project
+        run: |
+          for Y in `seq 20`; do echo y; done | sudo $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses
+          ./gradlew assembleRelease || true
+          for Y in `seq 20`; do echo y; done | sudo $ANDROID_SDK_ROOT/cmdline-tools/latest/bin/sdkmanager --licenses --sdk_root=`pwd`
+          mkdir -p $HOME/.android
+          keytool -genkey -v -keystore $HOME/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug, OU=Debug, O=Debug, L=Debug, ST=Debug, C=Debug"
+          echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
+          echo "proguard.config=proguard.cfg;proguard-local.cfg" >> local.properties
+
+      - name: Build
+        run: ./build.sh
+
+      - name: Podepsat APK (stálý klíč, aby šly aktualizace bez odinstalace)
+        env:
+          ANDROID_KEYSTORE_FILE: ${{ github.workspace }}/tablet.keystore
+          ANDROID_KEYSTORE_ALIAS: tablet
+          ANDROID_KEYSTORE_PASS: android
+        run: |
+          mkdir -p upload
+          ./sign.sh
+          mv *.apk upload/
+          ls -la upload
+
+      - uses: actions/upload-artifact@v7
+        with:
+          name: OpenTTD-Tablet-APK
+          path: upload/*.apk
+          if-no-files-found: error
