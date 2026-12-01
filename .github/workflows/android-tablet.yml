@@ -47,6 +47,22 @@ jobs:
           echo "PATH=$ANDROID_NDK_HOME:$ANDROID_SDK_ROOT/build-tools/$ANDROID_BUILD_TOOLS:$PATH" >> $GITHUB_ENV
           cat $ANDROID_NDK_HOME/source.properties
 
+      - name: Doplnit binutils názvy pro nové NDK (llvm-ar atd.)
+        run: |
+          # NDK r23+ už nemá <triple><api>-ar, -ranlib, ...; starší skripty (OpenSSL) je ale volají
+          LLVM=$ANDROID_NDK_HOME/toolchains/llvm/prebuilt/linux-x86_64/bin
+          SHIM=$HOME/ndk-shim
+          mkdir -p $SHIM
+          for T in aarch64-linux-android armv7a-linux-androideabi arm-linux-androideabi i686-linux-android x86_64-linux-android; do
+            for API in "" `seq 16 35`; do
+              for TOOL in ar ranlib nm strip objcopy objdump readelf strings size; do
+                ln -sf $LLVM/llvm-$TOOL $SHIM/$T$API-$TOOL
+              done
+              ln -sf $LLVM/ld.lld $SHIM/$T$API-ld
+            done
+          done
+          echo "PATH=$SHIM:$LLVM:$PATH" >> $GITHUB_ENV
+
       - name: Stáhnout build harness (commandergenius)
         uses: actions/checkout@v5
         with:
