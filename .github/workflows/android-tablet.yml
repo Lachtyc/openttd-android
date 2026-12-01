@@ -119,7 +119,15 @@ jobs:
         run: touch project/jni/iconv/lib/*/* project/jni/icuuc/lib/*/* project/jni/icuuc/share/icu/*/* || true
 
       - name: Příprava Java souborů, Boost, ICU, OpenSSL
-        run: ./changeAppSettings.sh
+        run: |
+          # Patch hlaviček OpenSSL předpokládá, že první architektura je 32bit (armeabi-v7a).
+          # Při buildu jen pro arm64 jsou vygenerované hlavičky už správně 64bit -> patch přeskočit.
+          case " $ARCH_LIST " in
+            *" armeabi-v7a "*|*" x86 "*) ;;
+            *) sed -i 's/^patch -p1 < opensslconf.h.patch || exit 1/echo "64bit only: skipping opensslconf.h.patch"/' project/jni/openssl/compile.sh ;;
+          esac
+          grep -n "opensslconf.h.patch" project/jni/openssl/compile.sh
+          ./changeAppSettings.sh
 
       - name: Gradle a licence Android SDK
         working-directory: project
