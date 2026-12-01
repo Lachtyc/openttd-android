@@ -100,6 +100,8 @@ jobs:
           if [ -f tablet/android-tablet/settings-overrides.sh ]; then
             sh tablet/android-tablet/settings-overrides.sh $CFG
           fi
+          # Výchozí konfigurace hry pro tablet (zavírací křížky a titulky oken atd.)
+          cp tablet/android-tablet/openttd.cfg project/jni/application/src/AndroidData/openttd-1.4.0.30.cfg
           grep -E "^(AppName|AppFullName|MultiABI)=" $CFG
 
       - name: ICU klíč cache
