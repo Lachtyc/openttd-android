@@ -18,6 +18,9 @@ concurrency:
   group: android-tablet-${{ github.ref }}
   cancel-in-progress: true
 
+permissions:
+  contents: write
+
 jobs:
   build:
     # ubuntu-24.04: GNU coreutils (novější image mají Rust coreutils, se kterými padá build OpenSSL)
@@ -159,3 +162,16 @@ jobs:
           name: OpenTTD-Tablet-APK
           path: upload/*.apk
           if-no-files-found: error
+
+      - name: Zveřejnit APK jako Release (přímé stažení do tabletu)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          TAG=tablet-build-${{ github.run_number }}
+          cp upload/*.apk OpenTTD-Tablet.apk
+          gh release create "$TAG" OpenTTD-Tablet.apk \
+            -R "${{ github.repository }}" \
+            --target "${{ github.sha }}" \
+            --title "OpenTTD Tablet – sestavení ${{ github.run_number }}" \
+            --notes "OpenTTD 14.1 pro Android tablet (arm64). Stáhněte OpenTTD-Tablet.apk a nainstalujte. Commit: ${{ github.sha }}" \
+            --latest
