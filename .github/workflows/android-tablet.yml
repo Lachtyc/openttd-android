@@ -131,6 +131,10 @@ jobs:
           esac
           grep -n "opensslconf.h.patch" project/jni/openssl/compile.sh
           ./changeAppSettings.sh
+          # Android 16+ na tabletech ignoruje vynucenou orientaci (targetSdk 36+), takže SDL
+          # by donekonečna čekalo na otočení na šířku. Přijmout orientaci, ve které tablet je.
+          sed -i 's/public static boolean AutoDetectOrientation = .*;/public static boolean AutoDetectOrientation = true;/' project/src/Globals.java
+          grep -n "AutoDetectOrientation =" project/src/Globals.java
 
       - name: Gradle a licence Android SDK
         working-directory: project
