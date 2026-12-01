@@ -168,7 +168,10 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           TAG=tablet-build-${{ github.run_number }}
-          cp upload/*.apk OpenTTD-Tablet.apk
+          ls -la upload/
+          APK=$(ls -S upload/*.apk | head -1)
+          echo "Publikuji: $APK"
+          cp "$APK" OpenTTD-Tablet.apk
           gh release create "$TAG" OpenTTD-Tablet.apk \
             -R "${{ github.repository }}" \
             --target "${{ github.sha }}" \
