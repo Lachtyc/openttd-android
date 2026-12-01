@@ -100,6 +100,11 @@ jobs:
           if [ -f tablet/android-tablet/settings-overrides.sh ]; then
             sh tablet/android-tablet/settings-overrides.sh $CFG
           fi
+          # Verze balíku herních dat: při změně přibalených dat zvýšit, aby se v tabletu znovu rozbalila
+          DATA_VER=14.1-tablet2
+          sed -i "s/openttd-data-14.1-0.zip.xz/openttd-data-$DATA_VER.zip.xz/" $CFG
+          sed -i "s/^VER=14.1-0/VER=$DATA_VER/" project/jni/application/src/pack-data.sh
+          grep -n "^VER=" project/jni/application/src/pack-data.sh
           # Výchozí konfigurace hry pro tablet (zavírací křížky a titulky oken atd.)
           cp tablet/android-tablet/openttd.cfg project/jni/application/src/AndroidData/openttd-1.4.0.30.cfg
           grep -E "^(AppName|AppFullName|MultiABI)=" $CFG
@@ -148,6 +153,29 @@ jobs:
           keytool -genkey -v -keystore $HOME/.android/debug.keystore -storepass android -alias androiddebugkey -keypass android -keyalg RSA -keysize 2048 -validity 10000 -dname "CN=Debug, OU=Debug, O=Debug, L=Debug, ST=Debug, C=Debug"
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           echo "proguard.config=proguard.cfg;proguard-local.cfg" >> local.properties
+
+      - name: Přibalit grafiku OpenGFX2 (Classic + High Def)
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          DEST=project/jni/application/openttd/data-plat-indp
+          mkdir -p $DEST /tmp/og2
+          gh release view -R OpenTTD/OpenGFX2 --json tagName,assets -q '.tagName, (.assets[] | "\(.name) \(.size)")'
+          gh release download -R OpenTTD/OpenGFX2 -D /tmp/og2 -p '*lassic*' -p '*igh*ef*' -p '*highdef*' -p '*HighDef*' || true
+          cd /tmp/og2
+          ls -la
+          for Z in *.zip; do [ -e "$Z" ] && unzip -o -q "$Z"; done
+          for X in *.tar.xz *.tar.gz; do [ -e "$X" ] && tar xf "$X"; done
+          find . -name '*.tar' -print
+          N=0
+          for T in $(find . -name '*.tar'); do
+            # pack-data.sh kopíruje do hry soubory opengfx*.tar
+            cp "$T" "$GITHUB_WORKSPACE/$DEST/opengfx-$(basename "$T")"
+            N=$((N+1))
+          done
+          ls -la $GITHUB_WORKSPACE/$DEST
+          [ $N -ge 1 ] || { echo "OpenGFX2 tar nenalezen"; exit 1; }
 
       - name: Build
         run: ./build.sh
