@@ -101,7 +101,7 @@ jobs:
             sh tablet/android-tablet/settings-overrides.sh $CFG
           fi
           # Verze balíku herních dat: při změně přibalených dat zvýšit, aby se v tabletu znovu rozbalila
-          DATA_VER=14.1-tablet2
+          DATA_VER=14.1-tablet3
           sed -i "s/openttd-data-14.1-0.zip.xz/openttd-data-$DATA_VER.zip.xz/" $CFG
           sed -i "s/^VER=14.1-0/VER=$DATA_VER/" project/jni/application/src/pack-data.sh
           grep -n "^VER=" project/jni/application/src/pack-data.sh
@@ -154,7 +154,7 @@ jobs:
           echo "sdk.dir=$ANDROID_SDK_ROOT" > local.properties
           echo "proguard.config=proguard.cfg;proguard-local.cfg" >> local.properties
 
-      - name: Přibalit grafiku OpenGFX2 (Classic + High Def)
+      - name: Přibalit grafiku OpenGFX2 Classic (záložní sada)
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
@@ -162,7 +162,7 @@ jobs:
           DEST=project/jni/application/openttd/data-plat-indp
           mkdir -p $DEST /tmp/og2
           gh release view -R OpenTTD/OpenGFX2 --json tagName,assets -q '.tagName, (.assets[] | "\(.name) \(.size)")'
-          gh release download -R OpenTTD/OpenGFX2 -D /tmp/og2 -p '*lassic*' -p '*igh*ef*' -p '*highdef*' -p '*HighDef*' || true
+          gh release download -R OpenTTD/OpenGFX2 -D /tmp/og2 -p '*lassic*'
           cd /tmp/og2
           ls -la
           for Z in *.zip; do [ -e "$Z" ] && unzip -o -q "$Z"; done
